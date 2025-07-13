@@ -12,7 +12,7 @@ app.use(express.json());
 app.use(
 	cors({
 		origin: ["http://localhost:5173"],
-	}),
+	})
 );
 
 // Database URI
@@ -37,6 +37,13 @@ const run_api = async () => {
 		// Define collections
 		const usersColl = db.collection("users");
 		const toursColl = db.collection("tours");
+		//* API Routes
+		// GET: Fetch all or filtered users
+		app.get("/users", async (req, res) => {
+			const query = {};
+			const result = await usersColl.find(query).toArray();
+			res.send(result);
+		});
 		// Ping for successful connection confirmation
 		await db_client.db("admin").command({ ping: 1 });
 		console.log("Pinged. Connected to MongoDB!");
@@ -50,7 +57,7 @@ run_api().catch(console.dir);
 // Home route response
 app.get("/", (req, res) => {
 	res.send(
-		'<h1 style="font-family: sans-serif; text-align: center;">TourNext is travelling with streamlined guide</h1>',
+		'<h1 style="font-family: sans-serif; text-align: center;">TourNext is travelling with streamlined guide</h1>'
 	);
 });
 
