@@ -63,6 +63,13 @@ const run_api = async () => {
 			const result = await toursColl.find(query).toArray();
 			res.send(result);
 		});
+		// GET: Fetch a tour
+		app.get("/tours/:tour_id", async (req, res) => {
+			const tourId = req.params.tour_id;
+			const query = { tour_id: tourId };
+			const result = await toursColl.findOne(query);
+			res.send(result);
+		});
 		// POST: Create & insert a tour
 		app.post("/tours", async (req, res) => {
 			const newTour = req.body;
