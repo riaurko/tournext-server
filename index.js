@@ -12,6 +12,7 @@ app.use(express.json());
 app.use(
 	cors({
 		origin: ["http://localhost:5173"],
+		credentials: true,
 	})
 );
 
@@ -40,7 +41,16 @@ const run_api = async () => {
 		//* API Routes
 		// GET: Fetch all or filtered users
 		app.get("/users", async (req, res) => {
+			const { email, role, search } = req.query;
 			const query = {};
+			email ? (query.email = email) : query;
+			role ? (query.role = role) : query;
+			if (search) {
+				query.$or = [
+					{ full_name: { $regex: search, $options: "i" } },
+					{ email: { $regex: search, $options: "i" } },
+				];
+			}
 			const result = await usersColl.find(query).toArray();
 			res.send(result);
 		});
