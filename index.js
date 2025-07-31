@@ -1,24 +1,25 @@
 // Import SDKs
 const express = require("express");
 const cors = require("cors");
-const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 const dotenv = require("dotenv").config;
+const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 const app = express();
-const port = process.env.PORT || 5100;
+const port = 5100;
 dotenv();
 
 // Middlewares
 app.use(express.json());
 app.use(
 	cors({
-		origin: ["http://localhost:5173"],
+		origin: ["http://localhost:5173", "https://tournext-ada60.web.app"],
+		credentials: true,
 	}),
 );
 
-// MongoDB Atlas URI
+// Database URI
 const db_uri = `mongodb+srv://${process.env.DB_USERNAME}:${process.env.DB_PASSWORD}@professorcluster.rlegbqz.mongodb.net/?retryWrites=true&w=majority&appName=ProfessorCluster`;
 
-// MongoDB Client
+// Database Client
 const db_client = new MongoClient(db_uri, {
 	serverApi: {
 		version: ServerApiVersion.v1,
@@ -27,74 +28,148 @@ const db_client = new MongoClient(db_uri, {
 	},
 });
 
-// MongoDB & API run function
-const run_server = async () => {
+// Run APIs
+const run_api = async () => {
 	try {
 		// Client connection with server (turn off in deployment)
-		await db_client.connect();
+		// await db_client.connect();
 		// Define database
-		const db = db_client.db("zapshift");
+		const db = db_client.db("tournext");
 		// Define collections
-		const parcelsColl = db.collection("parcels");
-		// GET: Fetch all or filtered parcels
-		app.get("/parcels", async (req, res) => {
-			// Get query params
-			const {
-				sort,
-				booked_by,
-				delivery_status,
-				parcel_type,
-				payment_status,
-				sender_region,
-				receiver_region,
-			} = req.query;
-			// Initialize empty `query` and `options`
+		const usersColl = db.collection("users");
+		const toursColl = db.collection("tours");
+		const tourGuidesColl = db.collection("tour_guides");
+		const storiesColl = db.collection("stories");
+		//* API Routes
+		// GET: Fetch all or filtered users
+		app.get("/users", async (req, res) => {
+			const { email, role, search } = req.query;
 			const query = {};
-			const options = {};
-			// Filter documents
-			booked_by ? (query.booked_by = booked_by) : query;
-			parcel_type ? (query["parcel.type"] = parcel_type) : query;
-			delivery_status ? (query["delivery.status"] = delivery_status) : query;
-			payment_status ? (query["payment.status"] = payment_status) : query;
-			sender_region ? (query["sender.region"] = sender_region) : query;
-			receiver_region ? (query["receiver.region"] = receiver_region) : query;
-			// Sort documents
-			if (sort === "created_at") options.sort = { booked_at: -1 };
-			// Send result documents
-			const result = await parcelsColl.find(query, options).toArray();
+			email ? (query.email = email) : query;
+			role ? (query.role = role) : query;
+			if (search) {
+				query.$or = [
+					{ full_name: { $regex: search, $options: "i" } },
+					{ email: { $regex: search, $options: "i" } },
+				];
+			}
+			const result = await usersColl.find(query).toArray();
 			res.send(result);
 		});
-		// POST: Create a parcel
-		app.post("/parcels", async (req, res) => {
-			const newParcel = req.body;
-			const result = await parcelsColl.insertOne(newParcel);
+		// POST: Create & insert a user
+		app.post("/users", async (req, res) => {
+			const newUser = req.body;
+			const { email } = newUser;
+			const isUserExists = await usersColl.findOne({ email });
+			if (isUserExists) return res.send({ inserted: false });
+			const result = await usersColl.insertOne(newUser);
 			res.status(201).send(result);
 		});
-		// DELETE: Delete a parcel
-		app.delete("/parcels/:id", async (req, res) => {
+		// PATCH: Accept an User as Tour Guide
+		app.patch("/accept-tour-guide", async (req, res) => {
+			const { user_email, guide_id, status } = req.body;
+			const updateUser = await usersColl.updateOne(
+				{ email: user_email },
+				{ $set: { role: "Tour Guide" } },
+			);
+			const updateGuide = await tourGuidesColl.updateOne(
+				{ guide_id },
+				{ $set: { status: "accepted" } },
+			);
+			res.send({
+				updateUser,
+				updateGuide,
+			});
+		});
+		// PATCH: Reject an User as Tour Guide
+		app.patch("/reject-tour-guide/:guide_id", async (req, res) => {
+			const { guide_id } = req.params;
+			const updatedGuide = await tourGuidesColl.updateOne(
+				{ guide_id },
+				{ $set: { status: "rejected" } },
+			);
+			res.send(updatedGuide);
+		});
+		// DELETE: Delete a user
+		app.delete("/users/:id", async (req, res) => {
 			const id = req.params.id;
 			const query = { _id: new ObjectId(id) };
-			const result = await parcelsColl.deleteOne(query);
+			const result = await usersColl.deleteOne(query);
 			res.status(204).send(result);
 		});
+		// GET: Fetch all or filtered tourGuides
+		app.get("/tour-guides", async (req, res) => {
+			const { guide_id, status, country } = req.query;
+			const query = {};
+			guide_id ? (query.guide_id = guide_id) : query;
+			status ? (query.status = status) : query;
+			country ? (query.country = country) : query;
+			const result = await tourGuidesColl.find(query).toArray();
+			res.send(result);
+		});
+		// POST: Create & insert a tourGuide
+		app.post("/tour-guides", async (req, res) => {
+			const newTourGuide = req.body;
+			const result = await tourGuidesColl.insertOne(newTourGuide);
+			res.status(201).send(result);
+		});
+		// GET: Fetch all or filtered tours
+		app.get("/tours", async (req, res) => {
+			const { random } = req.query;
+			if (random) {
+				const result = await toursColl
+					.aggregate([{ $sample: { size: parseInt(random) } }])
+					.toArray();
+				return res.send(result);
+			}
+			const query = {};
+			const result = await toursColl.find(query).toArray();
+			res.send(result);
+		});
+		// GET: Fetch a tour
+		app.get("/tours/:tour_id", async (req, res) => {
+			const tourId = req.params.tour_id;
+			const query = { tour_id: tourId };
+			const result = await toursColl.findOne(query);
+			res.send(result);
+		});
+		// POST: Create & insert a tour
+		app.post("/tours", async (req, res) => {
+			const newTour = req.body;
+			const result = await toursColl.insertOne(newTour);
+			res.status(201).send(result);
+		});
+		// DELETE: Delete a tour
+		app.delete("/tours/:id", async (req, res) => {
+			const id = req.params.id;
+			const query = { _id: new ObjectId(id) };
+			const result = await toursColl.deleteOne(query);
+			res.status(204).send(result);
+		});
+		// POST: Create & insert a story
+		app.post("/stories", async (req, res) => {
+			const newStory = req.body;
+			const result = storiesColl.insertOne(newStory);
+			res.status(201).send(result);
+		});
 		// Ping for successful connection confirmation
-		await db_client.db("admin").command({ ping: 1 });
-		console.log("Pinged. Successfully connected to MongoDB!");
+		// await db_client.db("admin").command({ ping: 1 });
+		// console.log("Pinged. Connected to MongoDB!");
 	} finally {
 		// Don't close client connection with server
 		// await client.close();
 	}
 };
-run_server().catch(console.dir);
+run_api().catch(console.dir);
 
 // Home route response
 app.get("/", (req, res) => {
 	res.send(
-		'<h1 style="text-align: center; font-family: sans-serif;">ZapShift Server is shifting at Zap-speed!</h1>',
+		'<h1 style="font-family: sans-serif; text-align: center;">TourNext is travelling with streamlined guide</h1>',
 	);
 });
 
-// Log the port where the server is running
+// Listen to port
 app.listen(port, () => {
-	console.log(`ZapShift Server is running on Port ${port}`);
+	console.log(`Server is travelling on Port ${port}`);
 });
